@@ -409,24 +409,42 @@ def render_chapter_visual(img, draw, ch_idx, p):
 
 async def synthesize_segments(tmp_dir: Path, ffmpeg_exe: str):
     seg_records = []
+    edge_ok_count = 0
+    fallback_count = 0
     for ch_idx, ch in enumerate(CHAPTERS):
         for s_idx, text in enumerate(ch["segments"]):
             mp3_path = tmp_dir / f"seg_{ch_idx}_{s_idx}.mp3"
             wav_path = tmp_dir / f"seg_{ch_idx}_{s_idx}.wav"
-            try:
-                gTTS(text, lang="vi").save(str(mp3_path))
+            ok = False
+            for attempt in range(6):
+                try:
+                    communicate = edge_tts.Communicate(text, VOICE, rate="+4%")
+                    await communicate.save(str(mp3_path))
+                    if mp3_path.exists() and mp3_path.stat().st_size > 500:
+                        ok = True
+                        break
+                except Exception as exc:
+                    wait_s = min(10.0, 2.0 * (attempt + 1))
+                    print(f"edge_tts retry {attempt + 1}/6 for {ch['id']} seg {s_idx}: {exc}", flush=True)
+                    await asyncio.sleep(wait_s)
+            if ok:
+                edge_ok_count += 1
                 subprocess.run(
-                    [ffmpeg_exe, "-y", "-i", str(mp3_path), "-filter:a", "atempo=1.12", "-ar", "44100", "-ac", "1", str(wav_path)],
+                    [ffmpeg_exe, "-y", "-i", str(mp3_path), "-ar", "44100", "-ac", "1", str(wav_path)],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     check=True
                 )
-            except Exception as exc:
-                print(f"gTTS failed ({exc}), falling back to edge_tts for {ch['id']} seg {s_idx}", flush=True)
-                communicate = edge_tts.Communicate(text, VOICE, rate="+6%")
-                await communicate.save(str(mp3_path))
+            else:
+                fallback_count += 1
+                print(f"Fallback female-pitched gTTS for {ch['id']} seg {s_idx}", flush=True)
+                gTTS(text, lang="vi").save(str(mp3_path))
                 subprocess.run(
-                    [ffmpeg_exe, "-y", "-i", str(mp3_path), "-ar", "44100", "-ac", "1", str(wav_path)],
+                    [
+                        ffmpeg_exe, "-y", "-i", str(mp3_path),
+                        "-filter:a", "asetrate=44100*1.12,aresample=44100,atempo=0.96",
+                        "-ar", "44100", "-ac", "1", str(wav_path)
+                    ],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     check=True
@@ -441,6 +459,8 @@ async def synthesize_segments(tmp_dir: Path, ffmpeg_exe: str):
                 "duration": dur
             })
             print(f"Synthesized {ch['id']} seg {s_idx}: {dur:.2f}s", flush=True)
+            await asyncio.sleep(1.5)
+    print(f"VOICE_SUMMARY: EDGE_FEMALE_OK={edge_ok_count}/21 FALLBACK={fallback_count}/21", flush=True)
     return seg_records
 
 

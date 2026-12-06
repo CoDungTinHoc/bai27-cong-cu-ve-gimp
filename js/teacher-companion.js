@@ -224,16 +224,48 @@
     message: 'Chào em! Cô là Dung, sẽ đồng hành cùng em học Bài 27 môn Tin học 11. Hãy bấm vào từng phần hoặc hỏi cô bất kì lúc nào nhé!'
   };
 
+  function pickFemaleVietnameseVoice() {
+    if (!('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const viVoices = voices.filter((v) => (v.lang || '').toLowerCase().startsWith('vi'));
+    if (!viVoices.length) return null;
+    const isMale = (v) => /NamMinh|\bNam\b|Male/i.test(v.name || '');
+    const isFemalePreferred = (v) => /HoaiMy|Linh|Mai|Lan|Thao|Chi|Nữ|Female|Google tiếng Việt/i.test(v.name || '');
+    return (
+      viVoices.find((v) => isFemalePreferred(v) && !isMale(v)) ||
+      viVoices.find((v) => !isMale(v)) ||
+      viVoices[0]
+    );
+  }
+
   function speakVietnamese(text, onStateChange) {
     if (!('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'vi-VN';
-    utter.rate = 1.02;
-    utter.onstart = () => { if (onStateChange) onStateChange(true); };
-    utter.onend = () => { if (onStateChange) onStateChange(false); };
-    utter.onerror = () => { if (onStateChange) onStateChange(false); };
-    window.speechSynthesis.speak(utter);
+    const startSpeak = () => {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'vi-VN';
+      utter.rate = 1.0;
+      utter.pitch = 1.08;
+      const chosen = pickFemaleVietnameseVoice();
+      if (chosen) utter.voice = chosen;
+      utter.onstart = () => { if (onStateChange) onStateChange(true); };
+      utter.onend = () => { if (onStateChange) onStateChange(false); };
+      utter.onerror = () => { if (onStateChange) onStateChange(false); };
+      window.speechSynthesis.speak(utter);
+    };
+    const voices = window.speechSynthesis.getVoices();
+    if (!voices || !voices.length) {
+      let fired = false;
+      const onReady = () => {
+        if (fired) return;
+        fired = true;
+        startSpeak();
+      };
+      window.speechSynthesis.addEventListener('voiceschanged', onReady, { once: true });
+      setTimeout(onReady, 250);
+    } else {
+      startSpeak();
+    }
   }
 
   function renderDock() {
