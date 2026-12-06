@@ -335,7 +335,7 @@
       window.Bai27.speakVietnamese(text, (talking) => {
         teacherTalking = talking;
         updateAvatarSpeakingOnly();
-      });
+      }, ch ? ch.id : null);
     });
 
     // Playback speed pills
@@ -427,7 +427,7 @@
         slideIdx = activeChIdx;
         renderSlideCanvas(slideIdx);
       } else {
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        if (typeof window.Bai27.stopTeacherSpeech === 'function') window.Bai27.stopTeacherSpeech();
         teacherTalking = false;
         toggleSlideBtn.textContent = 'Trình chiếu tương tác (Canvas)';
       }
@@ -453,7 +453,7 @@
       window.Bai27.speakVietnamese(text, (talking) => {
         teacherTalking = talking;
         updateAvatarSpeakingOnly();
-      });
+      }, ch.id);
     });
 
     renderTeacherPanel(0);

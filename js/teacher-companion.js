@@ -221,31 +221,54 @@
     collapsed: false,
     mood: 'explaining',
     speaking: false,
+    clipKey: 'welcome',
     message: 'Chào em! Cô là Dung, sẽ đồng hành cùng em học Bài 27 môn Tin học 11. Hãy bấm vào từng phần hoặc hỏi cô bất kì lúc nào nhé!'
   };
+
+  let currentAudio = null;
+  let currentAudioCb = null;
+
+  function stopTeacherSpeech() {
+    if (currentAudio) {
+      try {
+        currentAudio.pause();
+        currentAudio.currentTime = 0;
+      } catch (e) {}
+      currentAudio = null;
+    }
+    if (currentAudioCb) {
+      try { currentAudioCb(false); } catch (e) {}
+      currentAudioCb = null;
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
 
   function pickFemaleVietnameseVoice() {
     if (!('speechSynthesis' in window)) return null;
     const voices = window.speechSynthesis.getVoices() || [];
     const viVoices = voices.filter((v) => (v.lang || '').toLowerCase().startsWith('vi'));
     if (!viVoices.length) return null;
-    const isMale = (v) => /NamMinh|\bNam\b|Male/i.test(v.name || '');
+    const isMale = (v) => /Microsoft An|NamMinh|\bNam\b|Male/i.test(v.name || '');
     const isFemalePreferred = (v) => /HoaiMy|Linh|Mai|Lan|Thao|Chi|Nữ|Female|Google tiếng Việt/i.test(v.name || '');
     return (
       viVoices.find((v) => isFemalePreferred(v) && !isMale(v)) ||
       viVoices.find((v) => !isMale(v)) ||
-      viVoices[0]
+      null
     );
   }
 
-  function speakVietnamese(text, onStateChange) {
-    if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
+  function speakFallbackWebSpeech(text, onStateChange) {
+    if (!('speechSynthesis' in window)) {
+      if (onStateChange) onStateChange(false);
+      return;
+    }
     const startSpeak = () => {
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'vi-VN';
       utter.rate = 1.0;
-      utter.pitch = 1.08;
+      utter.pitch = 1.15;
       const chosen = pickFemaleVietnameseVoice();
       if (chosen) utter.voice = chosen;
       utter.onstart = () => { if (onStateChange) onStateChange(true); };
@@ -266,6 +289,46 @@
     } else {
       startSpeak();
     }
+  }
+
+  function speakVietnamese(text, onStateChange, clipKey) {
+    stopTeacherSpeech();
+    if (clipKey) {
+      const audio = new Audio('assets/voice/' + clipKey + '.mp3');
+      currentAudio = audio;
+      currentAudioCb = onStateChange || null;
+      let fellBack = false;
+      const finish = () => {
+        if (currentAudio === audio) {
+          currentAudio = null;
+          currentAudioCb = null;
+        }
+        if (onStateChange) onStateChange(false);
+      };
+      audio.addEventListener('play', () => {
+        if (onStateChange) onStateChange(true);
+      });
+      audio.addEventListener('ended', finish);
+      audio.addEventListener('pause', () => {
+        if (!audio.ended && currentAudio === audio) finish();
+      });
+      audio.addEventListener('error', () => {
+        if (fellBack) return;
+        fellBack = true;
+        currentAudio = null;
+        currentAudioCb = null;
+        speakFallbackWebSpeech(text, onStateChange);
+      });
+      audio.play().catch(() => {
+        if (fellBack) return;
+        fellBack = true;
+        currentAudio = null;
+        currentAudioCb = null;
+        speakFallbackWebSpeech(text, onStateChange);
+      });
+      return;
+    }
+    speakFallbackWebSpeech(text, onStateChange);
   }
 
   function renderDock() {
@@ -326,15 +389,17 @@
       speakVietnamese(dockState.message, (isTalking) => {
         dockState.speaking = isTalking;
         renderDock();
-      });
+      }, dockState.clipKey);
     });
 
     dock.querySelector('#teacher-faq-chips').addEventListener('click', (ev) => {
       const chip = ev.target.closest('[data-faq]');
       if (!chip) return;
-      const faq = QUICK_FAQS[Number(chip.dataset.faq)];
+      const idx = Number(chip.dataset.faq);
+      const faq = QUICK_FAQS[idx];
       if (!faq) return;
       dockState.mood = 'explaining';
+      dockState.clipKey = 'faq_' + idx;
       dockState.message = faq.answer;
       renderDock();
     });
@@ -352,12 +417,15 @@
       }
       if (p.tab === 'theory') {
         dockState.mood = 'explaining';
+        dockState.clipKey = 'tab_theory';
         dockState.message = 'Ở mục Lý thuyết, em nhớ kéo thử thanh Opacity ở Hình 27.2 và tẩy thử trên Hình 27.4 để thấy ngay kênh Alpha nhé!';
       } else if (p.tab === 'practice') {
         dockState.mood = 'thinking';
+        dockState.clipKey = 'tab_practice';
         dockState.message = 'Chào mừng em tới Phòng Lab GIMP! Hãy làm lần lượt theo danh sách nhiệm vụ ở góc phải nhé.';
       } else if (p.tab === 'games') {
         dockState.mood = 'celebrating';
+        dockState.clipKey = 'tab_games';
         dockState.message = 'Cùng thử sức với 5 trò chơi ôn tập! Nếu quên công cụ nào, bấm vào nút hỏi cô ngay bên dưới nhé.';
       }
       renderDock();
@@ -375,6 +443,7 @@
       };
       if (hints[p.id]) {
         dockState.mood = 'explaining';
+        dockState.clipKey = p.id.replace('-', '_');
         dockState.message = hints[p.id];
         renderDock();
       }
@@ -390,6 +459,7 @@
         portrait: 'Bài tập Vận dụng: Lấy vùng da sạch làm nguồn rồi so sánh dùng Healing trên má với Clone ở sát chân tóc nhé!'
       };
       dockState.mood = 'explaining';
+      dockState.clipKey = 'prac_' + p.scenario;
       dockState.message = msgs[p.scenario] || dockState.message;
       renderDock();
       return;
@@ -397,6 +467,7 @@
 
     if (event === 'practice_need_source') {
       dockState.mood = 'thinking';
+      dockState.clipKey = 'prac_need_source';
       dockState.message = 'Khoan đã! Trước khi vẽ bằng Clone hoặc Healing, em cần giữ Ctrl + Nháy chuột (hoặc bấm "Đặt vùng nguồn") vào vùng ảnh sạch đã nhé!';
       renderDock();
       return;
@@ -404,6 +475,7 @@
 
     if (event === 'practice_milestone') {
       dockState.mood = 'celebrating';
+      dockState.clipKey = 'prac_milestone';
       dockState.message = `Hoan hô! Em đã hoàn thành xong kịch bản thực hành này rồi đấy!`;
       renderDock();
       return;
@@ -418,6 +490,7 @@
         arcade: 'Xưởng phục chế 60s: phản xạ thật nhanh để tích chuỗi Combo x2, x3 nhé!'
       };
       dockState.mood = 'thinking';
+      dockState.clipKey = 'game_' + p.mode;
       dockState.message = gMsgs[p.mode] || dockState.message;
       renderDock();
       return;
@@ -425,6 +498,7 @@
 
     if (event === 'game_done') {
       dockState.mood = 'celebrating';
+      dockState.clipKey = 'game_done';
       dockState.message = 'Xuất sắc quá! Em vừa hoàn thành thêm một thử thách ôn tập Bài 27 rồi!';
       renderDock();
     }
@@ -433,6 +507,7 @@
   window.Bai27.CHAPTER_COACH = CHAPTER_COACH;
   window.Bai27.renderTeacherSvg = renderTeacherSvg;
   window.Bai27.speakVietnamese = speakVietnamese;
+  window.Bai27.stopTeacherSpeech = stopTeacherSpeech;
   window.Bai27.teacherNotify = handleTeacherNotify;
   window.Bai27.initTeacher = mountDock;
 })();
